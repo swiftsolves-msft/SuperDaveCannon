@@ -4,6 +4,7 @@ A browser arcade game for PC. Time the shot, launch Super Dave out of a sweeping
 
 This is an original game. It uses the timing-and-ragdoll idea of a cannon stunt game as a style reference only. The character, city, art, sounds, and code are original.
 
+[Play Here](https://swiftsolves-msft.github.io/SuperDaveCannon/) or [Play Here](https://super-dave-cannon.apps.grok.bot/)
 ## How to play
 
 The cannon sweeps up and down on its own. Click or press Space to launch Super Dave, who wears a red, white, and blue star-spangled tracksuit.
