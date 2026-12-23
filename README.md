@@ -9,12 +9,12 @@ This is an original game. It uses the timing-and-ragdoll idea of a cannon stunt 
 
 The cannon sweeps up and down on its own. Click or press Space to launch Super Dave, who wears a red, white, and blue star-spangled tracksuit.
 
-- Land on a rooftop to score.
+- Land on a rooftop to score. The successful landing zone is the inner part of each roof.
 - Stick the lit helipad on 550 South Tryon for the jackpot.
-- Miss, and Dave ragdolls into awnings, AC units, building faces, or Tryon Street.
+- Miss, and Dave ragdolls into awnings, AC units, building faces, the gaps between buildings, or Tryon Street.
 - Rounds are short. After each landing or crash, launch again.
 
-The skyline is a stylized 3D view of a few Charlotte landmarks, drawn so the silhouettes stay readable:
+The skyline is a stylized 3D view of a few Charlotte landmarks, drawn so the silhouettes stay readable. Neighboring towers stand apart, with an alley about three-eighths of a building width between them:
 
 - **Bank of America Corporate Center** — tallest tower, stepped crown of glowing masts
 - **550 South Tryon** (formerly Duke Energy Center) — handlebar top and open aperture

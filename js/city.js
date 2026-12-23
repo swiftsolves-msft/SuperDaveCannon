@@ -12,8 +12,20 @@ function addCollider(list, name, minX, maxX, minY, maxY, minZ, maxZ, kind = "sol
   list.push({ name, minX, maxX, minY, maxY, minZ, maxZ, kind });
 }
 
+const LANDING_SCALE = Math.sqrt(7 / 8);
+
 function addRoof(list, spec) {
-  list.push(spec);
+  const cx = (spec.minX + spec.maxX) / 2;
+  const cz = (spec.minZ + spec.maxZ) / 2;
+  const halfX = ((spec.maxX - spec.minX) / 2) * LANDING_SCALE;
+  const halfZ = ((spec.maxZ - spec.minZ) / 2) * LANDING_SCALE;
+  list.push({
+    ...spec,
+    minX: cx - halfX,
+    maxX: cx + halfX,
+    minZ: cz - halfZ,
+    maxZ: cz + halfZ,
+  });
 }
 
 function makeLabel(text) {
@@ -60,7 +72,7 @@ export function createCity(scene) {
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.left = -40;
-  sun.shadow.camera.right = 50;
+  sun.shadow.camera.right = 80;
   sun.shadow.camera.top = 40;
   sun.shadow.camera.bottom = -20;
   scene.add(sun);
@@ -78,7 +90,7 @@ export function createCity(scene) {
     new THREE.MeshStandardMaterial({ color: 0x2a303b, roughness: 0.9 })
   );
   street.rotation.x = -Math.PI / 2;
-  street.position.set(18, 0.02, 6);
+  street.position.set(30, 0.02, 6);
   scene.add(street);
 
   addBackdrop(scene);
@@ -120,7 +132,7 @@ function addBackdrop(scene) {
 
 function addFiller(scene) {
   const colors = [0x8ea0b8, 0x9aa7b5, 0x7f8ea3];
-  [[-8, 8, 5], [48, 10, 5.5], [54, 7.5, 4.5]].forEach(([x, h, w], i) => {
+  [[-8, 8, 5], [72, 10, 5.5], [78, 7.5, 4.5]].forEach(([x, h, w], i) => {
     const mesh = box(w, h, 5, new THREE.MeshStandardMaterial({ color: colors[i], roughness: 0.85 }));
     mesh.position.set(x, h / 2, -8);
     scene.add(mesh);
@@ -147,11 +159,11 @@ function addStadium(scene) {
   field.rotation.x = -Math.PI / 2;
   field.position.y = 0.2;
   group.add(bowl, rim, field);
-  group.position.set(48, 0, -16);
+  group.position.set(76, 0, -18);
   scene.add(group);
 
   const label = makeLabel("Bank of America Stadium");
-  label.position.set(48, 6.8, -10);
+  label.position.set(76, 6.8, -12);
   scene.add(label);
 }
 
@@ -159,7 +171,7 @@ function addMidrise(scene, colliders, roofs) {
   const w = 5.2;
   const h = 10.6;
   const d = 5.6;
-  const x = 15.4;
+  const x = 23.3;
   const mesh = box(w, h, d, buildingMaterial("#6d7c90", "#243044", 4, 8));
   mesh.position.set(x, h / 2, 0);
   scene.add(mesh);
@@ -187,7 +199,7 @@ function addMidrise(scene, colliders, roofs) {
 
 function addTruist(scene, colliders, roofs) {
   const group = new THREE.Group();
-  const x = 22.2;
+  const x = 34.10;
   const stone = buildingMaterial("#cbb79a", "#3a4658", 5, 10);
   const podium = box(6.0, 3.4, 6.0, stone);
   podium.position.y = 1.7;
@@ -252,7 +264,7 @@ function addTruist(scene, colliders, roofs) {
 
 function addBofa(scene, colliders, roofs, animated) {
   const group = new THREE.Group();
-  const x = 28.6;
+  const x = 46.25;
   const granite = buildingMaterial("#c4a48a", "#4a5564", 5, 12);
   const base = box(6.2, 2.6, 6.2, granite);
   base.position.y = 1.3;
@@ -335,7 +347,7 @@ function addBofa(scene, colliders, roofs, animated) {
 
 function addTryon550(scene, colliders, roofs, animated) {
   const group = new THREE.Group();
-  const x = 34.4;
+  const x = 58.78;
   const glass = buildingMaterial("#6f8eaa", "#1c3148", 6, 12);
   const shaftH = 12.2;
   const shaft = box(5.2, shaftH, 5.2, glass);
@@ -369,7 +381,7 @@ function addTryon550(scene, colliders, roofs, animated) {
   group.add(aperture);
 
   const pad = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.55, 1.55, 0.12, 24),
+    new THREE.CylinderGeometry(0.72 * LANDING_SCALE, 0.72 * LANDING_SCALE, 0.12, 24),
     new THREE.MeshStandardMaterial({ map: helipadTexture(), roughness: 0.6 })
   );
   pad.position.set(0, shaftH + 0.08, 0);
@@ -423,12 +435,12 @@ function addObstacles(scene, colliders) {
   const awningMat = new THREE.MeshStandardMaterial({ color: 0xc81d2b, roughness: 0.7 });
   const acMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, metalness: 0.3, roughness: 0.5 });
   const specs = [
-    { x: 18.6, y: 5.2, z: 3.1, w: 1.8, h: 0.25, d: 1.0, mat: awningMat, name: "awning" },
-    { x: 19.4, y: 7.0, z: 2.9, w: 1.1, h: 0.8, d: 1.0, mat: acMat, name: "ac" },
-    { x: 25.4, y: 6.4, z: 3.2, w: 1.8, h: 0.25, d: 1.0, mat: awningMat, name: "awning" },
-    { x: 26.2, y: 8.0, z: 3.0, w: 1.1, h: 0.8, d: 1.0, mat: acMat, name: "ac" },
-    { x: 30.6, y: 6.0, z: 3.2, w: 1.7, h: 0.25, d: 1.0, mat: awningMat, name: "awning" },
-    { x: 36.6, y: 5.4, z: 3.1, w: 1.1, h: 0.8, d: 1.0, mat: acMat, name: "ac" },
+    { x: 34.10, y: 5.2, z: 3.45, w: 1.6, h: 0.25, d: 0.9, mat: awningMat, name: "awning" },
+    { x: 34.96, y: 7.0, z: 3.35, w: 0.9, h: 0.8, d: 0.8, mat: acMat, name: "ac" },
+    { x: 46.25, y: 6.4, z: 3.55, w: 1.6, h: 0.25, d: 0.9, mat: awningMat, name: "awning" },
+    { x: 47.08, y: 8.0, z: 3.45, w: 0.9, h: 0.8, d: 0.8, mat: acMat, name: "ac" },
+    { x: 58.78, y: 6.0, z: 3.05, w: 1.5, h: 0.25, d: 0.9, mat: awningMat, name: "awning" },
+    { x: 57.97, y: 5.4, z: 2.95, w: 0.9, h: 0.8, d: 0.8, mat: acMat, name: "ac" },
   ];
   specs.forEach((spec) => {
     const mesh = box(spec.w, spec.h, spec.d, spec.mat);

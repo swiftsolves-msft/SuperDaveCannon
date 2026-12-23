@@ -348,8 +348,8 @@ function findRoof(center, roofs) {
     if (
       center.x >= roof.minX &&
       center.x <= roof.maxX &&
-      center.z >= roof.minZ - 0.45 &&
-      center.z <= roof.maxZ + 0.45 &&
+      center.z >= roof.minZ &&
+      center.z <= roof.maxZ &&
       center.y <= roof.y + 1.85 &&
       center.y >= roof.y + 0.35
     ) {

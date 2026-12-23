@@ -6,9 +6,9 @@ import { createDave } from "./ragdoll.js";
 const BEST_KEY = "super-dave-cannon-best";
 const CANNON_POS = new THREE.Vector3(-14.2, 0.15, 3.6);
 const ANGLE_MIN = THREE.MathUtils.degToRad(30);
-const ANGLE_MAX = THREE.MathUtils.degToRad(72);
+const ANGLE_MAX = THREE.MathUtils.degToRad(78);
 const SWEEP_SPEED = 1.05;
-const LAUNCH_SPEED = 38;
+const LAUNCH_SPEED = 47.2;
 const STEP = 1 / 120;
 
 const canvas = document.getElementById("scene");
