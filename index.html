@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Super Dave Cannon</title>
+  <meta name="description" content="Time the cannon and launch Super Dave over the Uptown Charlotte skyline. Rooftop landings score. The helipad is the jackpot." />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="css/game.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="scene" aria-label="Super Dave Cannon game view"></canvas>
+
+    <div id="hud" class="hud hidden">
+      <div class="hud-card">
+        <span class="hud-label">Score</span>
+        <strong id="score-value">0</strong>
+      </div>
+      <div class="hud-card">
+        <span class="hud-label">Best</span>
+        <strong id="best-value">0</strong>
+      </div>
+      <div class="hud-card hud-round">
+        <span class="hud-label">Launch</span>
+        <strong id="round-value">1</strong>
+      </div>
+      <button type="button" id="mute-btn" class="icon-btn" aria-pressed="false" title="Mute sound">Sound on</button>
+      <button type="button" id="restart-btn" class="icon-btn">Restart</button>
+    </div>
+
+    <div id="aim-hint" class="aim-hint hidden">
+      Cannon is sweeping. Click or press <kbd>Space</kbd> to launch Super Dave.
+    </div>
+
+    <div id="comic" class="comic hidden" aria-live="polite"></div>
+
+    <section id="title-screen" class="overlay">
+      <div class="panel">
+        <p class="eyebrow">Uptown Charlotte stunt show</p>
+        <h1>Super Dave<br />Cannon</h1>
+        <p class="lede">The cannon never stops sweeping. Time a click or the space bar and send Super Dave, in his red, white, and blue star-spangled tracksuit, over a 3D Uptown skyline.</p>
+        <ul class="rules">
+          <li>Land on a rooftop to score. Taller, trickier roofs pay more.</li>
+          <li>Stick the lit helipad for the jackpot.</li>
+          <li>Miss, and Dave ragdolls through awnings, ledges, and street props.</li>
+        </ul>
+        <p class="controls"><strong>Controls:</strong> Mouse click or <kbd>Space</kbd> launches. <kbd>R</kbd> or Restart starts a fresh run. <kbd>M</kbd> toggles sound.</p>
+        <button type="button" id="start-btn" class="primary-btn">Start the show</button>
+      </div>
+    </section>
+
+    <section id="result-screen" class="overlay hidden">
+      <div class="panel compact">
+        <p class="eyebrow" id="result-kicker">Round over</p>
+        <h2 id="result-title">Nice try</h2>
+        <p class="result-score"><span id="result-points">0</span> points</p>
+        <p id="result-copy" class="lede"></p>
+        <p class="controls">Click, press <kbd>Space</kbd>, or hit Restart for another launch.</p>
+        <button type="button" id="again-btn" class="primary-btn">Launch again</button>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="js/game.js"></script>
+</body>
+</html>
