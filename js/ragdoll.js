@@ -83,6 +83,17 @@ export function createDave(scene) {
   let mode = "hidden";
   let impact = null;
   let settle = 0;
+  let flightVel = new THREE.Vector3();
+  let flightTime = 0;
+  let emergeTime = 0;
+  let emergeFrom = new THREE.Vector3();
+  let emergeDir = new THREE.Vector3(1, 0, 0);
+  let launchVel = new THREE.Vector3();
+  let physicsPelvis = new THREE.Vector3();
+  let panic = false;
+  let panicHold = 0;
+  let barrelDir = new THREE.Vector3(1, 0, 0);
+  let barrelMuzzle = new THREE.Vector3();
 
   function resetPose(origin) {
     const o = origin || new THREE.Vector3(0, 2, 0);
@@ -115,8 +126,277 @@ export function createDave(scene) {
     mode = "ready";
     impact = null;
     settle = 0;
+    panic = false;
+    flightTime = 0;
     group.visible = true;
     syncMeshes();
+  }
+
+  function basisFromDir(dir) {
+    const forward = dir.clone().normalize();
+    const helper = Math.abs(forward.y) > 0.92 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+    const right = new THREE.Vector3().crossVectors(forward, helper).normalize();
+    const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+    return { forward, right, up };
+  }
+
+  function placePart(name, pos, radius) {
+    parts[name] = particle(pos.x, pos.y, pos.z, radius);
+  }
+
+  function loadInBarrel(muzzle, dir) {
+    const s = SCALE;
+    const { forward, right, up } = basisFromDir(dir);
+    barrelDir.copy(forward);
+    barrelMuzzle.copy(muzzle);
+    const head = muzzle.clone().addScaledVector(forward, 0.08);
+    const at = (back, side, lift) => head.clone()
+      .addScaledVector(forward, -back)
+      .addScaledVector(right, side)
+      .addScaledVector(up, lift);
+
+    parts = {};
+    placePart("head", head, 0.26 * s);
+    placePart("neck", at(0.26 * s, 0, 0), 0.12 * s);
+    placePart("chest", at(0.52 * s, 0, 0), 0.2 * s);
+    placePart("pelvis", at(0.92 * s, 0, 0), 0.18 * s);
+    placePart("lShoulder", at(0.40 * s, -0.15 * s, 0), 0.09 * s);
+    placePart("lElbow", at(0.62 * s, -0.13 * s, -0.02 * s), 0.08 * s);
+    placePart("lHand", at(0.82 * s, -0.10 * s, -0.02 * s), 0.07 * s);
+    placePart("rShoulder", at(0.40 * s, 0.15 * s, 0), 0.09 * s);
+    placePart("rElbow", at(0.62 * s, 0.13 * s, -0.02 * s), 0.08 * s);
+    placePart("rHand", at(0.82 * s, 0.10 * s, -0.02 * s), 0.07 * s);
+    placePart("lHip", at(1.02 * s, -0.09 * s, 0), 0.1 * s);
+    placePart("lKnee", at(1.34 * s, -0.08 * s, 0), 0.09 * s);
+    placePart("lFoot", at(1.64 * s, -0.08 * s, 0), 0.08 * s);
+    placePart("rHip", at(1.02 * s, 0.09 * s, 0), 0.1 * s);
+    placePart("rKnee", at(1.34 * s, 0.08 * s, 0), 0.09 * s);
+    placePart("rFoot", at(1.64 * s, 0.08 * s, 0), 0.08 * s);
+    rebuildConstraints();
+    mode = "loaded";
+    impact = null;
+    settle = 0;
+    panic = false;
+    group.visible = true;
+    syncMeshes();
+  }
+
+  function rebuildConstraints() {
+    constraints = [];
+    BONES.forEach(([a, b]) => {
+      constraints.push({ a, b, rest: parts[a].pos.distanceTo(parts[b].pos) });
+    });
+    constraints.push({ a: "head", b: "pelvis", rest: parts.head.pos.distanceTo(parts.pelvis.pos) * 0.92 });
+    constraints.push({ a: "lHand", b: "rHand", rest: 1.15 * SCALE });
+  }
+
+  function beginLaunch(muzzle, dir, velocity) {
+    loadInBarrel(muzzle, dir);
+    emergeFrom.copy(parts.pelvis.pos);
+    emergeDir.copy(dir).normalize();
+    launchVel.copy(velocity);
+    flightVel.copy(velocity);
+    physicsPelvis.copy(muzzle);
+    emergeTime = 0;
+    flightTime = 0;
+    panic = false;
+    panicHold = 0;
+    mode = "emerge";
+  }
+
+  function snapshotPose() {
+    const snap = {};
+    Object.keys(parts).forEach((name) => snap[name] = parts[name].pos.clone());
+    return snap;
+  }
+
+  function blendPose(from, to, t) {
+    Object.keys(parts).forEach((name) => {
+      parts[name].pos.copy(from[name]).lerp(to[name], t);
+      parts[name].prev.copy(parts[name].pos);
+      parts[name].vel.copy(flightVel);
+    });
+  }
+
+  function applyTuckedPose(pelvis, dir) {
+    const s = SCALE;
+    const { forward, right, up } = basisFromDir(dir);
+    const at = (along, side, lift) => pelvis.clone()
+      .addScaledVector(forward, along)
+      .addScaledVector(right, side)
+      .addScaledVector(up, lift);
+    parts.pelvis.pos.copy(pelvis);
+    parts.chest.pos.copy(at(0.40 * s, 0, 0));
+    parts.neck.pos.copy(at(0.66 * s, 0, 0));
+    parts.head.pos.copy(at(0.92 * s, 0, 0));
+    parts.lShoulder.pos.copy(at(0.52 * s, -0.15 * s, 0));
+    parts.lElbow.pos.copy(at(0.30 * s, -0.13 * s, -0.02 * s));
+    parts.lHand.pos.copy(at(0.10 * s, -0.10 * s, -0.02 * s));
+    parts.rShoulder.pos.copy(at(0.52 * s, 0.15 * s, 0));
+    parts.rElbow.pos.copy(at(0.30 * s, 0.13 * s, -0.02 * s));
+    parts.rHand.pos.copy(at(0.10 * s, 0.10 * s, -0.02 * s));
+    parts.lHip.pos.copy(at(-0.10 * s, -0.09 * s, 0));
+    parts.lKnee.pos.copy(at(-0.42 * s, -0.08 * s, 0));
+    parts.lFoot.pos.copy(at(-0.72 * s, -0.08 * s, 0));
+    parts.rHip.pos.copy(at(-0.10 * s, 0.09 * s, 0));
+    parts.rKnee.pos.copy(at(-0.42 * s, 0.08 * s, 0));
+    parts.rFoot.pos.copy(at(-0.72 * s, 0.08 * s, 0));
+    Object.values(parts).forEach((p) => {
+      p.prev.copy(p.pos);
+      p.vel.copy(flightVel);
+    });
+  }
+
+  function applyPose(pelvis, dir, time, waving) {
+    const s = SCALE;
+    const { forward, right, up } = basisFromDir(dir);
+    const at = (along, side, lift) => pelvis.clone()
+      .addScaledVector(forward, along)
+      .addScaledVector(right, side)
+      .addScaledVector(up, lift);
+
+    const sway = Math.sin(time * 8.4);
+    const kick = Math.sin(time * 11.5);
+    const twist = Math.sin(time * 5.2) * 0.08 * s;
+    parts.pelvis.pos.copy(pelvis);
+    parts.chest.pos.copy(at(0.42 * s, twist, 0.04 * s));
+    parts.neck.pos.copy(at(0.70 * s, twist + sway * 0.05 * s, 0.05 * s));
+    parts.head.pos.copy(at(0.98 * s, twist + sway * 0.06 * s, 0.06 * s));
+
+    if (waving) {
+      const wave = Math.sin(time * 22);
+      const waveB = Math.sin(time * 22 + 1.7);
+      const upWorld = new THREE.Vector3(0, 1, 0);
+      const sideWorld = new THREE.Vector3(0, 0, 1);
+      parts.chest.pos.copy(pelvis).addScaledVector(upWorld, 0.42 * s);
+      parts.neck.pos.copy(pelvis).addScaledVector(upWorld, 0.70 * s);
+      parts.head.pos.copy(pelvis).addScaledVector(upWorld, 0.98 * s).addScaledVector(sideWorld, wave * 0.04 * s);
+      parts.lShoulder.pos.copy(pelvis).addScaledVector(upWorld, 0.62 * s).addScaledVector(sideWorld, -0.28 * s);
+      parts.lElbow.pos.copy(pelvis).addScaledVector(upWorld, 1.12 * s + wave * 0.16 * s).addScaledVector(sideWorld, -0.72 * s + wave * 0.28 * s);
+      parts.lHand.pos.copy(pelvis).addScaledVector(upWorld, 1.62 * s + wave * 0.36 * s).addScaledVector(sideWorld, -0.95 * s + wave * 0.42 * s);
+      parts.rShoulder.pos.copy(pelvis).addScaledVector(upWorld, 0.62 * s).addScaledVector(sideWorld, 0.28 * s);
+      parts.rElbow.pos.copy(pelvis).addScaledVector(upWorld, 1.12 * s + waveB * 0.16 * s).addScaledVector(sideWorld, 0.72 * s + waveB * 0.28 * s);
+      parts.rHand.pos.copy(pelvis).addScaledVector(upWorld, 1.62 * s + waveB * 0.36 * s).addScaledVector(sideWorld, 0.95 * s + waveB * 0.42 * s);
+      parts.lHip.pos.copy(pelvis).addScaledVector(upWorld, -0.08 * s).addScaledVector(sideWorld, -0.14 * s);
+      parts.lKnee.pos.copy(pelvis).addScaledVector(upWorld, -0.46 * s).addScaledVector(sideWorld, -0.16 * s).addScaledVector(forward, kick * 0.08 * s);
+      parts.lFoot.pos.copy(pelvis).addScaledVector(upWorld, -0.84 * s).addScaledVector(sideWorld, -0.16 * s).addScaledVector(forward, kick * 0.12 * s);
+      parts.rHip.pos.copy(pelvis).addScaledVector(upWorld, -0.08 * s).addScaledVector(sideWorld, 0.14 * s);
+      parts.rKnee.pos.copy(pelvis).addScaledVector(upWorld, -0.46 * s).addScaledVector(sideWorld, 0.16 * s).addScaledVector(forward, -kick * 0.08 * s);
+      parts.rFoot.pos.copy(pelvis).addScaledVector(upWorld, -0.84 * s).addScaledVector(sideWorld, 0.16 * s).addScaledVector(forward, -kick * 0.12 * s);
+    } else {
+      parts.lShoulder.pos.copy(at(0.48 * s, -0.34 * s, 0.08 * s));
+      parts.lElbow.pos.copy(at(0.02 * s + sway * 0.18 * s, -0.78 * s, 0.28 * s + sway * 0.16 * s));
+      parts.lHand.pos.copy(at(-0.42 * s + sway * 0.26 * s, -1.02 * s, 0.38 * s + sway * 0.22 * s));
+      parts.rShoulder.pos.copy(at(0.48 * s, 0.34 * s, 0.08 * s));
+      parts.rElbow.pos.copy(at(0.02 * s - sway * 0.18 * s, 0.78 * s, 0.28 * s - sway * 0.16 * s));
+      parts.rHand.pos.copy(at(-0.42 * s - sway * 0.26 * s, 1.02 * s, 0.38 * s - sway * 0.22 * s));
+    }
+
+    if (!waving) {
+      parts.lHip.pos.copy(at(-0.08 * s, -0.16 * s, 0));
+      parts.lKnee.pos.copy(at(-0.38 * s + kick * 0.16 * s, -0.20 * s, -0.08 * s + kick * 0.06 * s));
+      parts.lFoot.pos.copy(at(-0.70 * s + kick * 0.24 * s, -0.22 * s, -0.04 * s + kick * 0.10 * s));
+      parts.rHip.pos.copy(at(-0.08 * s, 0.16 * s, 0));
+      parts.rKnee.pos.copy(at(-0.38 * s - kick * 0.16 * s, 0.20 * s, -0.08 * s - kick * 0.06 * s));
+      parts.rFoot.pos.copy(at(-0.70 * s - kick * 0.24 * s, 0.22 * s, -0.04 * s - kick * 0.10 * s));
+    }
+
+    Object.values(parts).forEach((p) => {
+      p.prev.copy(p.pos);
+      p.vel.copy(flightVel);
+    });
+  }
+
+  function integrateFlight(dt) {
+    flightVel.y -= GRAVITY * dt;
+    flightVel.multiplyScalar(0.999);
+    physicsPelvis.addScaledVector(flightVel, dt);
+  }
+
+  function predictHit(world) {
+    const p = physicsPelvis.clone();
+    const v = flightVel.clone();
+    const dt = 1 / 120;
+    for (let i = 0; i < 720; i += 1) {
+      v.y -= GRAVITY * dt;
+      v.multiplyScalar(0.999);
+      p.addScaledVector(v, dt);
+      if (v.y < 1.6) {
+        for (const roof of world.roofs) {
+          if (
+            p.x >= roof.minX && p.x <= roof.maxX &&
+            p.z >= roof.minZ && p.z <= roof.maxZ &&
+            p.y <= roof.y + 1.95 && p.y >= roof.y + 0.2
+          ) {
+            return true;
+          }
+        }
+      }
+      for (const box of world.colliders) {
+        if (box.kind === "obstacle") continue;
+        if (
+          p.x >= box.minX && p.x <= box.maxX &&
+          p.z >= box.minZ && p.z <= box.maxZ &&
+          p.y >= box.minY && p.y <= box.maxY - 0.15
+        ) {
+          return false;
+        }
+      }
+      if (p.y < 0.55) return false;
+    }
+    return false;
+  }
+
+  function updatePanic(world) {
+    if (!world) return panic;
+    const miss = !predictHit(world);
+    if (miss === panic) {
+      panicHold = 0;
+      return panic;
+    }
+    panicHold += 1;
+    if (panicHold >= 6) {
+      panic = miss;
+      panicHold = 0;
+    }
+    return panic;
+  }
+
+  function nearImpact(world) {
+    const p = physicsPelvis;
+    if (p.y < 2.3 && flightVel.y < 0) return true;
+    for (const roof of world.roofs) {
+      if (
+        p.x >= roof.minX && p.x <= roof.maxX &&
+        p.z >= roof.minZ && p.z <= roof.maxZ &&
+        p.y <= roof.y + 0.9 && p.y >= roof.y - 0.2 &&
+        flightVel.y < 0.4
+      ) {
+        return true;
+      }
+    }
+    for (const box of world.colliders) {
+      if (
+        p.x >= box.minX - 0.35 && p.x <= box.maxX + 0.35 &&
+        p.y >= box.minY - 0.2 && p.y <= box.maxY + 0.35 &&
+        p.z >= box.minZ - 0.35 && p.z <= box.maxZ + 0.35
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function enterRagdoll() {
+    rebuildConstraints();
+    Object.values(parts).forEach((p) => {
+      p.vel.copy(flightVel);
+      p.prev.copy(p.pos).addScaledVector(flightVel, -1 / 120);
+      p.pinned = false;
+    });
+    parts.lHand.vel.y += panic ? 2.4 : 0.6;
+    parts.rHand.vel.y += panic ? 2.1 : 0.4;
+    mode = "flight";
   }
 
   function hide() {
@@ -125,23 +405,64 @@ export function createDave(scene) {
   }
 
   function launch(origin, velocity) {
-    resetPose(origin);
-    Object.values(parts).forEach((p) => {
-      p.vel.copy(velocity);
-      p.prev.copy(p.pos);
-      p.pinned = false;
-    });
-    // A little tumble so the flight reads as a ragdoll, not a statue.
-    parts.lHand.vel.x -= 1.4;
-    parts.rHand.vel.y += 1.1;
-    parts.rFoot.vel.z += 0.8;
-    parts.head.vel.z -= 0.4;
-    mode = "flight";
+    beginLaunch(origin, velocity.clone().normalize(), velocity);
   }
 
   function update(dt, world) {
-    if (mode === "hidden" || mode === "ready") {
+    if (mode === "hidden" || mode === "ready" || mode === "loaded") {
       syncMeshes();
+      return null;
+    }
+
+    if (mode === "emerge") {
+      emergeTime += dt;
+      integrateFlight(dt);
+      const duration = 0.38;
+      const t = Math.min(emergeTime / duration, 1);
+      const eased = Math.pow(t, 1.55);
+      const visualPelvis = emergeFrom.clone().lerp(physicsPelvis, eased);
+      const face = emergeDir.clone().lerp(
+        flightVel.lengthSq() > 0.01 ? flightVel.clone().normalize() : emergeDir,
+        eased
+      ).normalize();
+      applyTuckedPose(visualPelvis, face);
+      const tucked = snapshotPose();
+      applyPose(visualPelvis, face, emergeTime, false);
+      const flying = snapshotPose();
+      const unfold = THREE.MathUtils.clamp((t - 0.28) / 0.72, 0, 1);
+      blendPose(tucked, flying, unfold * unfold * (3 - 2 * unfold));
+      syncMeshes();
+      if (t >= 1) {
+        flightTime = 0;
+        panic = world ? !predictHit(world) : false;
+        panicHold = 0;
+        mode = "air";
+      }
+      return null;
+    }
+
+    if (mode === "air") {
+      flightTime += dt;
+      integrateFlight(dt);
+      updatePanic(world);
+      const face = flightVel.lengthSq() > 0.01 ? flightVel : emergeDir;
+      applyPose(physicsPelvis, face, flightTime, panic);
+      syncMeshes();
+      if (world) {
+        const roofHit = flightVel.y < 1.4 ? findRoof(physicsPelvis, world.roofs) : null;
+        const clippedSide = world.colliders.some((box) => (
+          box.kind !== "obstacle" &&
+          physicsPelvis.x >= box.minX && physicsPelvis.x <= box.maxX &&
+          physicsPelvis.z >= box.minZ && physicsPelvis.z <= box.maxZ &&
+          physicsPelvis.y >= box.minY && physicsPelvis.y <= box.maxY - 0.05
+        ));
+        if (roofHit && !clippedSide) {
+          landOn(roofHit);
+          syncMeshes();
+          return { type: "land", roof: roofHit };
+        }
+        if (nearImpact(world)) enterRagdoll();
+      }
       return null;
     }
 
@@ -160,7 +481,7 @@ export function createDave(scene) {
 
     if (mode === "flight") {
       const roofHit = findRoof(center, world.roofs);
-      if (roofHit && vel.y < 1.2 && parts.lFoot.pos.y <= roofHit.y + 0.7 && !hitSideFirst(roofHit)) {
+      if (roofHit && vel.y < 1.2 && parts.lFoot.pos.y <= roofHit.y + 1.15 && !hitSideFirst(roofHit)) {
         landOn(roofHit);
         syncMeshes();
         return { type: "land", roof: roofHit };
@@ -298,10 +619,13 @@ export function createDave(scene) {
 
   return {
     resetPose,
+    loadInBarrel,
+    beginLaunch,
     hide,
     launch,
     update,
     getMode: () => mode,
+    getPanic: () => panic,
     getCenter: () => (parts.pelvis ? parts.pelvis.pos.clone() : new THREE.Vector3()),
     getSettle: () => settle,
   };
@@ -351,7 +675,7 @@ function findRoof(center, roofs) {
       center.z >= roof.minZ &&
       center.z <= roof.maxZ &&
       center.y <= roof.y + 1.85 &&
-      center.y >= roof.y + 0.35
+      center.y >= roof.y + 0.2
     ) {
       if (!best || roof.jackpot || roof.y > best.y) best = roof;
     }

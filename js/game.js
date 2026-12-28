@@ -2,6 +2,7 @@ import * as THREE from "../vendor/three.module.js";
 import { createAudio } from "./audio.js";
 import { createCity } from "./city.js";
 import { createDave } from "./ragdoll.js";
+import { createFx } from "./fx.js";
 
 const BEST_KEY = "super-dave-cannon-best";
 const CANNON_POS = new THREE.Vector3(-14.2, 0.15, 3.6);
@@ -39,6 +40,7 @@ const city = createCity(scene);
 const dave = createDave(scene);
 const audio = createAudio();
 const cannon = createCannon(scene);
+const fx = createFx(scene);
 
 const state = {
   phase: "title",
@@ -58,6 +60,10 @@ const clock = new THREE.Clock();
 const camTarget = new THREE.Vector3(8, 8, 0);
 const camPos = new THREE.Vector3(-16, 10, 40);
 let accumulator = 0;
+let cannonFocus = false;
+let daveFocus = false;
+let cameraLock = null;
+let frozen = false;
 
 function createCannon(scene) {
   const root = new THREE.Group();
@@ -82,20 +88,32 @@ function createCannon(scene) {
   const pivot = new THREE.Group();
   pivot.position.set(0.25, 1.45, 0);
   const barrel = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.48, 0.6, 4.1, 16),
-    new THREE.MeshStandardMaterial({ color: 0xd7263d, metalness: 0.25, roughness: 0.4 })
+    new THREE.CylinderGeometry(0.58, 0.72, 4.3, 20, 1, true),
+    new THREE.MeshStandardMaterial({ color: 0xd7263d, metalness: 0.25, roughness: 0.4, side: THREE.DoubleSide })
   );
   barrel.rotation.z = Math.PI / 2;
-  barrel.position.x = 1.85;
+  barrel.position.x = 1.9;
+  const bore = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.5, 0.62, 4.15, 20, 1, true),
+    new THREE.MeshStandardMaterial({ color: 0x1a1014, roughness: 0.9, side: THREE.BackSide })
+  );
+  bore.rotation.z = Math.PI / 2;
+  bore.position.x = 1.88;
+  const breech = new THREE.Mesh(
+    new THREE.CircleGeometry(0.7, 20),
+    new THREE.MeshStandardMaterial({ color: 0x8e1b2c, roughness: 0.55, side: THREE.DoubleSide })
+  );
+  breech.rotation.y = Math.PI / 2;
+  breech.position.x = -0.22;
   const band = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.62, 0.62, 0.28, 16),
+    new THREE.CylinderGeometry(0.7, 0.7, 0.28, 20),
     new THREE.MeshStandardMaterial({ color: 0xf4f7ff })
   );
   band.rotation.z = Math.PI / 2;
-  band.position.x = 3.35;
+  band.position.x = 3.45;
   const muzzle = new THREE.Object3D();
-  muzzle.position.x = 4.0;
-  pivot.add(barrel, band, muzzle);
+  muzzle.position.x = 4.08;
+  pivot.add(barrel, bore, breech, band, muzzle);
   root.add(carriage, stripe, wheelL, wheelR, pivot);
   root.position.copy(CANNON_POS);
   scene.add(root);
@@ -151,7 +169,7 @@ function beginAim() {
   hud.classList.remove("hidden");
   aimHint.classList.remove("hidden");
   comic.classList.add("hidden");
-  dave.resetPose(muzzleWorld());
+  dave.loadInBarrel(muzzleWorld(), barrelDir());
   setHud();
 }
 
@@ -161,13 +179,18 @@ function muzzleWorld() {
   return pos;
 }
 
+function barrelDir() {
+  return new THREE.Vector3(Math.cos(state.angle), Math.sin(state.angle), -0.04).normalize();
+}
+
 function launch() {
   if (state.phase !== "aim") return;
   audio.unlock();
   const origin = muzzleWorld();
-  const dir = new THREE.Vector3(Math.cos(state.angle), Math.sin(state.angle), -0.04).normalize();
-  const velocity = dir.multiplyScalar(LAUNCH_SPEED);
-  dave.launch(origin, velocity);
+  const dir = barrelDir();
+  const velocity = dir.clone().multiplyScalar(LAUNCH_SPEED);
+  dave.beginLaunch(origin, dir, velocity);
+  fx.blast(origin, dir);
   state.phase = "flight";
   state.flightTime = 0;
   aimHint.classList.add("hidden");
@@ -288,10 +311,34 @@ function updateCannon(dt) {
 }
 
 function updateCamera(dt) {
-  if (state.phase === "flight" || state.phase === "result") {
+  if (cameraLock) {
+    camPos.set(cameraLock.px, cameraLock.py, cameraLock.pz);
+    camTarget.set(cameraLock.tx, cameraLock.ty, cameraLock.tz);
+    camera.position.copy(camPos);
+    camera.lookAt(camTarget);
+    return;
+  }
+  if (cannonFocus) {
+    const muzzle = muzzleWorld();
+    camPos.set(muzzle.x + 3.4, muzzle.y + 1.6, muzzle.z + 6.2);
+    camTarget.copy(muzzle);
+    camera.position.copy(camPos);
+    camera.lookAt(camTarget);
+    return;
+  }
+  if (daveFocus) {
     const center = dave.getCenter();
-    camTarget.lerp(new THREE.Vector3(center.x + 2, Math.max(center.y + 1, 6), 0), 1 - Math.pow(0.0008, dt));
-    camPos.lerp(new THREE.Vector3(center.x - 12, Math.max(center.y + 5, 9), 24), 1 - Math.pow(0.0015, dt));
+    camPos.set(center.x - 3.6, center.y + 0.5, center.z + 3.8);
+    camTarget.copy(center);
+    camera.position.copy(camPos);
+    camera.lookAt(camTarget);
+    return;
+  }
+  const holdingBlast = state.phase === "flight" && state.flightTime < 0.55;
+  if ((state.phase === "flight" || state.phase === "result") && !holdingBlast) {
+    const center = dave.getCenter();
+    camTarget.lerp(new THREE.Vector3(center.x + 1.4, Math.max(center.y + 0.6, 5), 0), 1 - Math.pow(0.0008, dt));
+    camPos.lerp(new THREE.Vector3(center.x - 8, Math.max(center.y + 3.2, 7), 16), 1 - Math.pow(0.0015, dt));
   } else {
     camTarget.lerp(new THREE.Vector3(8, 8.5, 0), 1 - Math.pow(0.0002, dt));
     camPos.lerp(new THREE.Vector3(-16, 10.2, 40), 1 - Math.pow(0.0002, dt));
@@ -313,17 +360,21 @@ function updateComic(dt) {
 }
 
 function tick() {
-  const dt = Math.min(clock.getDelta(), 0.033);
+  const dt = frozen ? 0 : Math.min(clock.getDelta(), 0.033);
   const time = clock.elapsedTime;
-  updateCannon(dt);
-  city.update(time);
-
-  if (state.phase === "aim" || state.phase === "title") {
-    dave.resetPose(state.phase === "title" ? new THREE.Vector3(-12.2, 2.6, 3.6) : muzzleWorld());
+  if (!frozen) {
+    updateCannon(dt);
+    city.update(time);
+    fx.update(dt);
   }
 
-  accumulator += dt;
-  while (accumulator >= STEP) {
+  if (state.phase === "aim" || state.phase === "title") {
+    if (state.phase === "title") dave.resetPose(new THREE.Vector3(-12.2, 2.6, 3.6));
+    else dave.loadInBarrel(muzzleWorld(), barrelDir());
+  }
+
+  if (!frozen) accumulator += dt;
+  while (!frozen && accumulator >= STEP) {
     if (state.phase === "flight") {
       state.flightTime += STEP;
       const event = dave.update(STEP, city);
@@ -399,7 +450,32 @@ window.__SUPER_DAVE__ = {
     result: state.result,
     dave: dave.getCenter().toArray(),
     mode: dave.getMode(),
+    panic: dave.getPanic(),
   }),
+  focusCannon() {
+    cameraLock = null;
+    cannonFocus = true;
+    daveFocus = false;
+  },
+  focusDave() {
+    cameraLock = null;
+    daveFocus = true;
+    cannonFocus = false;
+  },
+  clearFocus() {
+    cameraLock = null;
+    cannonFocus = false;
+    daveFocus = false;
+  },
+  setCamera(px, py, pz, tx, ty, tz) {
+    cannonFocus = false;
+    daveFocus = false;
+    cameraLock = { px, py, pz, tx, ty, tz };
+  },
+  freeze(on = true) {
+    frozen = Boolean(on);
+    if (!frozen) clock.getDelta();
+  },
   start: startRun,
   launch,
   restart: restartRun,
